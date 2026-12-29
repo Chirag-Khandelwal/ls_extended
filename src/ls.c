@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <grp.h>
 #include <libgen.h>
+#include <limits.h>
 #include <pwd.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -294,20 +295,22 @@ static int _get_stats(const char *path, stat_info_t *stats)
 			return SUCCESS;
 		}
 
-		char buf[2048];
+		char buf[PATH_MAX + 1];
 		ssize_t len;
-		strcpy(buf, "\0");
+		buf[0] = '\0';
 		if((len = readlink(path, buf, sizeof(buf) - 1)) != -1) {
 			buf[len] = '\0';
-			if(stats->lnk_jumps == 1) strcpy(stats->lnk_loc, buf);
+			if(stats->lnk_jumps == 1)
+				snprintf(stats->lnk_loc, sizeof(stats->lnk_loc), "%s", buf);
 
-			char jump_dir[MAX_STR_LEN];
-			char tmpbuf[2048];
-			strcpy(tmpbuf, buf); // because dirname and basename change their arguments
-			strcpy(jump_dir, dirname(tmpbuf));
-			char jump_file[MAX_STR_LEN];
-			strcpy(tmpbuf, buf);
-			strcpy(jump_file, basename(tmpbuf));
+			// sized to PATH_MAX so any valid symlink target fits without truncation
+			char jump_dir[PATH_MAX + 1];
+			char tmpbuf[PATH_MAX + 1];
+			char jump_file[PATH_MAX + 1];
+			snprintf(tmpbuf, sizeof(tmpbuf), "%s", buf); // because dirname and basename change their arguments
+			snprintf(jump_dir, sizeof(jump_dir), "%s", dirname(tmpbuf));
+			snprintf(tmpbuf, sizeof(tmpbuf), "%s", buf);
+			snprintf(jump_file, sizeof(jump_file), "%s", basename(tmpbuf));
 			int cd_res = chdir(jump_dir);
 			if(cd_res != 0) goto dead_link;
 			int res = get_stats(jump_file, stats);
