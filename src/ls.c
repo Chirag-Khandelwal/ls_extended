@@ -106,8 +106,12 @@ int ls(const struct winsize *ws, const char *loc, size_t flags, int loc_count)
 		strcat(final_loc, "/");
 	}
 
-	char currdir[MAX_STR_LEN];
-	getcwd(currdir, MAX_STR_LEN - 1);
+	// PATH_MAX + 1 so getcwd never fails on a deeply nested cwd
+	char currdir[PATH_MAX + 1];
+	if(getcwd(currdir, sizeof(currdir)) == NULL) {
+		disp(stderr, "{p}Unable to fetch current working directory{0}: {r}%s{0}\n", strerror(errno));
+		return LOC_NOT_OPENED;
+	}
 	int cd_res = chdir(final_loc);
 	if(cd_res != 0) {
 		disp(stderr, "{p}Unable to open directory{0}: {r}%s{0} ({p}%s{0})\n", final_loc,
@@ -254,8 +258,11 @@ fail:
 // saves current working directory and reverts to it and the end
 static int get_stats(const char *path, stat_info_t *stats)
 {
-	char currdir[MAX_STR_LEN];
-	getcwd(currdir, MAX_STR_LEN - 1);
+	char currdir[PATH_MAX + 1];
+	if(getcwd(currdir, sizeof(currdir)) == NULL) {
+		disp(stderr, "{p}Unable to fetch current working directory{0}: {r}%s{0}\n", strerror(errno));
+		return LOC_NOT_OPENED;
+	}
 
 	int err = _get_stats(path, stats);
 
