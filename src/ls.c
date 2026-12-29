@@ -38,10 +38,11 @@ static void format_file_size(const size_t size, char *res);
 
 int ls(const struct winsize *ws, const char *loc, size_t flags, int loc_count)
 {
+	// +2 to leave room for the trailing '/' appended below and the NUL terminator
 	char final_loc[MAX_STR_LEN];
-	if(strlen(loc) + 1 > MAX_STR_LEN) {
+	if(strlen(loc) + 2 > MAX_STR_LEN) {
 		disp(stderr, "error: too long location string length (max %d characters)",
-		     MAX_STR_LEN - 1);
+		     MAX_STR_LEN - 2);
 		return EXIT_FAILURE;
 	}
 	strcpy(final_loc, loc);
