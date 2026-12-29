@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <grp.h>
 #include <libgen.h>
+#include <limits.h>
 #include <pwd.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -37,10 +38,11 @@ static void format_file_size(const size_t size, char *res);
 
 int ls(const struct winsize *ws, const char *loc, size_t flags, int loc_count)
 {
+	// +2 to leave room for the trailing '/' appended below and the NUL terminator
 	char final_loc[MAX_STR_LEN];
-	if(strlen(loc) + 1 > MAX_STR_LEN) {
+	if(strlen(loc) + 2 > MAX_STR_LEN) {
 		disp(stderr, "error: too long location string length (max %d characters)",
-		     MAX_STR_LEN - 1);
+		     MAX_STR_LEN - 2);
 		return EXIT_FAILURE;
 	}
 	strcpy(final_loc, loc);
@@ -104,8 +106,12 @@ int ls(const struct winsize *ws, const char *loc, size_t flags, int loc_count)
 		strcat(final_loc, "/");
 	}
 
-	char currdir[MAX_STR_LEN];
-	getcwd(currdir, MAX_STR_LEN - 1);
+	// PATH_MAX + 1 so getcwd never fails on a deeply nested cwd
+	char currdir[PATH_MAX + 1];
+	if(getcwd(currdir, sizeof(currdir)) == NULL) {
+		disp(stderr, "{p}Unable to fetch current working directory{0}: {r}%s{0}\n", strerror(errno));
+		return LOC_NOT_OPENED;
+	}
 	int cd_res = chdir(final_loc);
 	if(cd_res != 0) {
 		disp(stderr, "{p}Unable to open directory{0}: {r}%s{0} ({p}%s{0})\n", final_loc,
@@ -252,8 +258,11 @@ fail:
 // saves current working directory and reverts to it and the end
 static int get_stats(const char *path, stat_info_t *stats)
 {
-	char currdir[MAX_STR_LEN];
-	getcwd(currdir, MAX_STR_LEN - 1);
+	char currdir[PATH_MAX + 1];
+	if(getcwd(currdir, sizeof(currdir)) == NULL) {
+		disp(stderr, "{p}Unable to fetch current working directory{0}: {r}%s{0}\n", strerror(errno));
+		return LOC_NOT_OPENED;
+	}
 
 	int err = _get_stats(path, stats);
 
@@ -294,20 +303,22 @@ static int _get_stats(const char *path, stat_info_t *stats)
 			return SUCCESS;
 		}
 
-		char buf[2048];
+		char buf[PATH_MAX + 1];
 		ssize_t len;
-		strcpy(buf, "\0");
+		buf[0] = '\0';
 		if((len = readlink(path, buf, sizeof(buf) - 1)) != -1) {
 			buf[len] = '\0';
-			if(stats->lnk_jumps == 1) strcpy(stats->lnk_loc, buf);
+			if(stats->lnk_jumps == 1)
+				snprintf(stats->lnk_loc, sizeof(stats->lnk_loc), "%s", buf);
 
-			char jump_dir[MAX_STR_LEN];
-			char tmpbuf[2048];
-			strcpy(tmpbuf, buf); // because dirname and basename change their arguments
-			strcpy(jump_dir, dirname(tmpbuf));
-			char jump_file[MAX_STR_LEN];
-			strcpy(tmpbuf, buf);
-			strcpy(jump_file, basename(tmpbuf));
+			// sized to PATH_MAX so any valid symlink target fits without truncation
+			char jump_dir[PATH_MAX + 1];
+			char tmpbuf[PATH_MAX + 1];
+			char jump_file[PATH_MAX + 1];
+			snprintf(tmpbuf, sizeof(tmpbuf), "%s", buf); // because dirname and basename change their arguments
+			snprintf(jump_dir, sizeof(jump_dir), "%s", dirname(tmpbuf));
+			snprintf(tmpbuf, sizeof(tmpbuf), "%s", buf);
+			snprintf(jump_file, sizeof(jump_file), "%s", basename(tmpbuf));
 			int cd_res = chdir(jump_dir);
 			if(cd_res != 0) goto dead_link;
 			int res = get_stats(jump_file, stats);
